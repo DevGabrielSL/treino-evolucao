@@ -261,11 +261,102 @@ await test('nome exibido sem o equipamento (o dado não muda)', async () => {
   assert.equal(exName('Tríceps francês na polia barra V', 'Polia · barra V'), 'Tríceps francês');
   assert.equal(exName('Tríceps testa com halteres', 'Halteres'), 'Tríceps testa');
   assert.equal(exName('Remada alta com apoio no peito', 'Apoio no peito · equipamento a confirmar'), 'Remada alta');
-  assert.equal(exName('Rosca na polia unilateral', 'Polia · unilateral'), 'Rosca unilateral');
+  assert.equal(exName('Rosca na polia unilateral', 'Polia · unilateral'), 'Rosca direta');
   assert.equal(exName('Supino reto', 'Barra livre'), 'Supino reto');
   assert.equal(exName('Puxada alta', 'Polia alta'), 'Puxada alta');
-  assert.equal(exName('Tríceps', 'Polia'), 'Tríceps');
+  assert.equal(exName('Tríceps', 'Polia'), 'Tríceps na polia');
+  assert.equal(exName('Tríceps', 'Máquina'), 'Tríceps máquina');
   assert.equal(exName('Polia', 'Polia'), 'Polia'); // nunca fica vazio
+});
+
+await test('variações: um exercício só, com o equipamento/pegada como variação', async () => {
+  const N = await server.ssrLoadModule('/src/engine/names.ts');
+  const fam = (n, e) => N.familyName(n, e);
+  // tríceps francês: barra V, corda, halter, acima da cabeça → mesma família
+  for (const [n, e] of [['Tríceps francês na polia barra V', 'Polia · barra V'], ['Tríceps francês na polia', 'Polia · corda'], ['Tríceps francês', 'Halter'], ['Tríceps acima da cabeça', 'Polia'], ['Tríceps francês', 'Halter · unilateral']]) assert.equal(fam(n, e), 'Tríceps francês', n + ' / ' + e);
+  // tríceps na polia: barra V, corda, barra reta, unilateral
+  for (const [n, e] of [['Tríceps polia barra V', 'Polia · barra V'], ['Tríceps corda', 'Polia · corda'], ['Tríceps barra reta', 'Polia · barra reta'], ['Tríceps unilateral', 'Polia · unilateral'], ['Tríceps na polia', 'Polia · corda']]) assert.equal(fam(n, e), 'Tríceps na polia', n);
+  // pegada que estava no nome vira parte da variação
+  assert.equal(fam('Puxada alta neutra', 'Polia alta'), 'Puxada alta');
+  assert.equal(N.variantLabel('Puxada alta neutra', 'Polia alta'), 'Polia alta · neutra');
+  assert.equal(N.variantLabel('Tríceps francês na polia barra V', 'Polia · barra V'), 'Polia · barra V');
+  assert.equal(N.variantLabel('Rosca alternada', 'Halteres'), 'Halteres · alternada');
+  // exercícios diferentes continuam separados
+  assert.notEqual(N.familyKey('Tríceps testa', 'Barra W'), N.familyKey('Tríceps francês', 'Halter'));
+  assert.notEqual(N.familyKey('Remada alta (upright row)', 'Barra livre'), N.familyKey('Remada alta', 'Máquina articulada'));
+  // família é estável: exercício novo com o nome da família continua na mesma família com qualquer equipamento
+  for (const f of ['Tríceps francês', 'Tríceps na polia', 'Puxada alta', 'Rosca direta', 'Crucifixo']) for (const e of ['Polia · corda', 'Halteres', 'Máquina', 'Barra W']) assert.equal(fam(f, e), f, f + ' / ' + e);
+});
+
+await test('variações no treino: opções da família, sem repetir e sem pegar outro exercício do roteiro', async () => {
+  const V = await server.ssrLoadModule('/src/engine/variants.ts');
+  const exercises = [{ id: 'e1', name: 'Tríceps francês na polia barra V' }, { id: 'e2', name: 'Tríceps francês' }, { id: 'e3', name: 'Tríceps corda' }];
+  const exercise_variants = [
+    { id: 'v1', exercise_id: 'e1', equipment_or_variation: 'Polia · barra V', unit: 'kg', unit_confirmed: true },
+    { id: 'v1b', exercise_id: 'e1', equipment_or_variation: 'Polia · barra V', unit: 'a confirmar', unit_confirmed: false },
+    { id: 'v2', exercise_id: 'e2', equipment_or_variation: 'Halter', unit: 'kg/halter', unit_confirmed: true },
+    { id: 'v3', exercise_id: 'e3', equipment_or_variation: 'Polia · corda', unit: 'kg', unit_confirmed: true },
+  ];
+  const sessions = [{ id: 'old', status: 'completed', date: '2026-11-20' }];
+  const sets = [{ id: 'x', session_id: 'old', variant_id: 'v2', set_type: 'effective', load_value: 12, repetitions: 10, date: '2026-11-20' }];
+  const model = { entities: { exercises, exercise_variants, sessions, sets }, sets, variantMap: new Map(exercise_variants.map(v => [v.id, v])), exerciseMap: new Map(exercises.map(e => [e.id, e])) };
+  const session = { id: 's', status: 'in_progress', planned_variant_ids: ['v1', 'v9'], prior_planned_variants: {} };
+  const opts = V.variantOptions(model, session, 'v1');
+  const labels = opts.map(o => o.label);
+  assert.equal(opts[0].variantId, 'v1'); assert.ok(opts[0].current);
+  assert.equal(labels.filter(l => l === 'Polia · barra V').length, 1, 'cópia sem unidade não duplica');
+  assert.ok(labels.includes('Halter')); assert.equal(opts.find(o => o.label === 'Halter').last.load, 12);
+  assert.ok(labels.includes('Polia · corda'), 'variação do catálogo aparece');
+  assert.ok(labels.includes('Polia · unilateral') && labels.includes('Barra W'), 'catálogo ampliado do tríceps francês');
+  assert.ok(!opts.some(o => o.variantId === 'v3'), 'tríceps corda (pushdown) não entra no francês');
+  // variação ocupada por outro exercício do roteiro não aparece
+  const busy = V.variantOptions(model, { ...session, planned_variant_ids: ['v1', 'v2'] }, 'v1');
+  assert.ok(!busy.some(o => o.variantId === 'v2'));
+});
+
+await test('treino esquecido: fim sugerido na última série, aviso e conclusão automática', async () => {
+  const FN = await server.ssrLoadModule('/src/engine/finish.ts');
+  const t0 = Date.parse('2026-11-28T12:00:00Z'), min = 60000;
+  const session = { id: 's', status: 'in_progress', started_at: new Date(t0).toISOString() };
+  const sets = [10, 20, 52].map((m, i) => ({ id: 'r' + i, session_id: 's', recorded_at: new Date(t0 + m * min).toISOString() }));
+  assert.equal(FN.lastSetAt(session, sets), t0 + 52 * min);
+  assert.equal(FN.suggestedEnd(session, sets, t0 + 300 * min), t0 + 53 * min);
+  assert.equal(FN.suggestedEnd(session, sets, t0 + 52.5 * min), t0 + 52.5 * min, 'nunca no futuro');
+  let info = FN.staleInfo(session, sets, t0 + 60 * min); assert.equal(info.stale, false);
+  info = FN.staleInfo(session, sets, t0 + 100 * min); assert.equal(info.stale, true); assert.equal(info.auto, false);
+  info = FN.staleInfo(session, sets, t0 + 52 * min + 5 * 3600000); assert.equal(info.auto, true); assert.equal(info.end, t0 + 53 * min);
+  assert.equal(FN.staleInfo(session, [], t0 + 10 * 3600000).auto, false, 'sem séries não conclui sozinho');
+  assert.equal(FN.staleInfo({ ...session, status: 'completed' }, sets), null);
+  // prancha ligada depois da última série: fim no início da prancha (trecho esquecido descartado)
+  const plank = { ...session, finisher_plank_started_at: new Date(t0 + 55 * min).toISOString() };
+  assert.equal(FN.suggestedEnd(plank, sets, t0 + 400 * min), t0 + 55 * min);
+  // duração desconta pausa até o fim escolhido
+  assert.equal(FN.durationAt({ ...session, clock_paused_ms: 5 * min }, t0 + 53 * min), 48);
+  assert.equal(FN.durationAt({ ...session, clock_paused_at: new Date(t0 + 50 * min).toISOString() }, t0 + 53 * min), 50);
+  // horário digitado: dentro do treino, nunca antes do início nem depois de agora
+  const local = new Date(t0 + 53 * min); const hh = String(local.getHours()).padStart(2, '0') + ':' + String(local.getMinutes()).padStart(2, '0');
+  assert.equal(FN.endFromClock(hh, session, t0 + 300 * min), t0 + 53 * min);
+  assert.throws(() => FN.endFromClock('99:00', session, t0 + 300 * min), /HH:MM/);
+  assert.equal(FN.idleText(135 * min), '2 h 15 min'); assert.equal(FN.idleText(40 * min), '40 min'); assert.equal(FN.idleText(30 * 3600000), '1 dia');
+});
+
+await test('limpeza do abdominal/prancha: fica só o último treino; depois do corte nada muda', async () => {
+  const C = await server.ssrLoadModule('/src/engine/cleanup.ts');
+  const ses = (id, date, status = 'completed') => ({ id, date, status, finished_at: date + 'T20:00:00Z' });
+  const row = (id, session_id, extra) => ({ id, session_id, ...extra });
+  const doc = { base: null, settings: {}, overlay: {
+    sessions: [ses('a', '2026-11-10'), ses('b', '2026-11-20'), ses('c', '2026-11-28'), ses('d', '2026-12-05'), ses('live', '2026-11-29', 'in_progress')],
+    sets: [
+      row('p1', 'a', { finisher_key: 'plank', duration_ms: 9e6 }), row('p2', 'b', { finisher_key: 'plank', duration_ms: 60000 }),
+      row('h1', 'a', { exercise_id: 'home_ex_prancha', duration_ms: 50000 }),
+      row('a1', 'a', { finisher_key: 'abs', repetitions: 20 }), row('a2', 'c', { finisher_key: 'abs', repetitions: 30 }), row('a3', 'b', { exercise_id: 'home_ex_abdominal', repetitions: 15 }),
+      row('p3', 'd', { finisher_key: 'plank', duration_ms: 70000 }), row('p4', 'live', { finisher_key: 'plank', duration_ms: 1000 }),
+      row('x', 'a', { exercise_id: 'e_supino', repetitions: 8 }),
+    ] } };
+  assert.deepEqual(C.finisherCleanupIds(doc, '2026-11-30').sort(), ['a1', 'a3', 'h1', 'p1'].sort());
+  // aplicada a limpeza, rodar de novo não apaga mais nada
+  const after = { ...doc, overlay: { ...doc.overlay, sets: doc.overlay.sets.filter(r => !['a1', 'a3', 'h1', 'p1'].includes(r.id)) } };
+  assert.deepEqual(C.finisherCleanupIds(after, '2026-11-30'), []);
 });
 
 await test('deck personalizado antes da atualização do deck padrão fica marcado como desatualizado', async () => {

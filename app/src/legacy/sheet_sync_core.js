@@ -49,6 +49,8 @@ export function previewRemote(doc,raw){
  const legacyRows=new Set(legacyLinks.map(x=>x.row));
  const haveProvenance=(list,sheet,row)=>list.some(v=>v.provenance?.sheet===sheet&&v.provenance?.row===row);
  const haveId=(list,id)=>Boolean(id)&&list.some(v=>v.id===id);
+ // Séries apagadas no aparelho continuam na planilha (envio só acrescenta linhas): não importar de novo.
+ const deletedSets=new Set(Array.isArray(doc.settings?.deleted_set_ids)?doc.settings.deleted_set_ids:[]);
  const matches={Treinos:[],Series:[],Peso:[]},counts={Treinos:0,Series:0,Peso:0};
  const remoteKeys={Treinos:new Set(),Series:new Set(),Peso:new Set()};
  for(const t of ['Treinos','Series','Peso'])for(let i=1;i<rows[t].length;i++){
@@ -58,7 +60,7 @@ export function previewRemote(doc,raw){
    remoteKeys[t].add(key);
    const collection={Treinos:existing.sessions,Series:existing.sets,Peso:existing.weigh_ins}[t];
    let present=haveProvenance(collection,t,row)||haveId(collection,id);
-   if(t==='Series')present ||=legacyRows.has(row);
+   if(t==='Series')present ||=legacyRows.has(row)||Boolean(id)&&deletedSets.has(id);
    if(t==='Treinos')present ||=collection.some(s=>sessionKey(s.date,s.name)===key);
    if(t==='Peso')present ||=collection.some(w=>w.date===date(r[0])&&w.weight_kg===number(r[1],{positive:true}));
    if(!present){counts[t]++;matches[t].push({row,record:r});}

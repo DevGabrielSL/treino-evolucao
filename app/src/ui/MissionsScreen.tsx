@@ -9,7 +9,7 @@ import { sfx } from '../fx/sfx';
 import { asset } from './assets';
 import { CustomMission } from './CustomMission';
 import { Sparkles } from 'lucide-react';
-import { nf, exName } from './format';
+import { nf, exName, variantLabel } from './format';
 import { cityLights, districtControl } from '../game/season';
 import { SeasonCard } from './SeasonPanel';
 import { isMission } from '../engine/home';
@@ -195,7 +195,7 @@ function Briefing({ deck, model, active, starting, onClose, onStart, onError }: 
                 <div className="duotone-wrap size-14 rounded-lg shrink-0 bg-plum"><ExerciseVisual name={item.name} equipment={item.equipment} size="sm" /></div>
                 <div className="min-w-0 flex-1">
                   <p className="font-hud font-bold text-[17px] leading-tight">{exName(item.name, item.equipment)}</p>
-                  <p className="text-xs text-haze truncate">{item.equipment}</p>
+                  <p className="text-xs text-haze truncate">{variantLabel(item.name, item.equipment)}</p>
                 </div>
                 <div className="text-right">
                   <p className="num font-bold text-gold">{item.dose?.sets ?? 3}×{item.dose?.min}–{item.dose?.max}{item.dose?.unit === 'segundos' ? 's' : ''}</p>

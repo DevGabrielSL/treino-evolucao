@@ -11,7 +11,7 @@ import { startPlan } from '../engine/workout';
 import { ExerciseVisual } from './ExerciseVisual';
 import { asset } from './assets';
 import { sfx } from '../fx/sfx';
-import { clock, nf, exName } from './format';
+import { clock, nf, exName, variantLabel } from './format';
 
 type P = { model: any; active: any; onStarted: (deck: any) => void; onError: (e: any) => void };
 const fmt = (n: number, unit: 'reps' | 's') => unit === 's' ? (n >= 60 ? clock(n * 1000).replace(/^0/, '') : `${n}s`) : `${n}`;
@@ -121,7 +121,7 @@ function Briefing({ model, plan, kind, active, onClose, onStarted, onError }: an
               <div className="duotone-wrap size-14 rounded-lg shrink-0 bg-plum"><ExerciseVisual name={item.name} equipment={item.equipment} size="sm" /></div>
               <div className="min-w-0 flex-1">
                 <p className="font-hud font-bold text-[17px] leading-tight">{exName(item.name, item.equipment)}</p>
-                <p className="text-xs text-haze truncate">{item.equipment}</p>
+                <p className="text-xs text-haze truncate">{variantLabel(item.name, item.equipment)}</p>
               </div>
               <div className="text-right">
                 <p className="num font-bold text-gold">{item.dose.sets}×{item.dose.min}–{item.dose.max}{item.dose.unit === 'segundos' ? 's' : ''}</p>

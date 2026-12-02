@@ -224,7 +224,7 @@ test('treino em casa: peso corporal e tempo sem confirmar unidade; conta nos des
   await page.getByRole('button', { name: 'Salvar tempo' }).click();
   await page.getByRole('button', { name: 'Minimizar' }).click();
   await page.getByRole('button', { name: 'Próximo alvo' }).click();
-  await expect(page.getByRole('heading', { name: 'Agachamento livre' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Agachamento', exact: true })).toBeVisible();
   const extra = page.getByLabel('Carga extra · kg (0 = só o corpo)', { exact: true });
   await expect(extra).toHaveValue('0');
   await page.getByLabel('Repetições', { exact: true }).fill('20');
@@ -377,6 +377,41 @@ test('roteiro no treino: mais séries planejadas, mudar ordem e descanso salvo p
   await page.getByRole('button', { name: 'Descanso de 90 segundos' }).click();
   await registerSet(page, '40', '10');
   await expect(page.getByText(/^01:(2\d|30)$/).first()).toBeVisible();
+});
+
+test('variação do exercício: escolher antes da 1ª série, criar outra e concluir com horário de término', async ({ page }) => {
+  await boot(page);
+  await startFeaturedMission(page);
+  await expect(page.getByRole('heading', { name: 'Supino reto' })).toBeVisible();
+  const picker = page.getByTestId('variant-picker');
+  await expect(picker).toContainText('Qual variação agora?');
+  await picker.getByRole('radio').filter({ hasText: /^Halteres/ }).first().click();
+  await expect(picker.getByRole('radio', { checked: true })).toContainText('Halteres');
+  await expect(page.getByRole('heading', { name: 'Supino reto' })).toBeVisible();
+  await page.getByRole('button', { name: /^kg\/halter Por halter$/ }).click();
+  await page.getByLabel('Carga · kg/halter', { exact: true }).fill('24');
+  await page.getByLabel('Repetições', { exact: true }).fill('10');
+  await page.getByRole('button', { name: 'Registrar série' }).click();
+  await page.getByRole('button', { name: 'Minimizar' }).click();
+  await expect(picker).not.toContainText('Qual variação agora?');
+  // variação nova digitada, com a unidade escolhida na hora
+  await picker.getByRole('button', { name: 'Outra' }).click();
+  const form = page.getByTestId('variant-new');
+  await form.getByLabel('Nova variação').fill('Halteres · pegada neutra');
+  await form.getByRole('button', { name: /^kg\/halter/ }).click();
+  await form.getByRole('button', { name: 'Usar esta variação' }).click();
+  await expect(picker.getByRole('radio', { checked: true })).toContainText('Halteres · pegada neutra');
+  await expect(page.getByText(/1\/21 séries/)).toBeVisible(); // a série feita continua contando
+  await expect(page.getByRole('button', { name: 'Registrar série' })).toBeVisible(); // unidade já definida
+  // concluir escolhendo o horário de término
+  await page.getByRole('button', { name: 'Concluir missão' }).click();
+  const end = page.getByTestId('end-time');
+  await expect(end.getByRole('radio', { name: /Agora/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(end.getByRole('radio', { name: /Na última série/ })).toBeVisible();
+  await end.getByRole('radio', { name: /Outro horário/ }).click();
+  await expect(page.getByTestId('end-preview')).toContainText('Duração registrada');
+  await page.getByRole('button', { name: 'Concluir', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /Missão\s*concluída/i })).toBeVisible();
 });
 
 test('treino em andamento sobrevive a recarregar a página', async ({ page }) => {

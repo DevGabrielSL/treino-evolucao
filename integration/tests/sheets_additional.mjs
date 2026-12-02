@@ -25,4 +25,9 @@ doc.overlay.sets[0].load_value=50;
 raw.Treinos.push(plan.Treinos[0].values);
 ok('Duplicate remote IDs rejected',()=>assert.throws(()=>previewRemote(doc,raw),/duplicado/));
 ok('Model remains valid',()=>assert.equal(validateDocument(doc),true));
+{const d2=structuredClone(doc),r2={Treinos:[['Data'],plan.Treinos[0].values],Series:[['Data'],plan.Series[0].values],Peso:[['Data'],['2026-08-24','88','79,9'],plan.Peso[0].values]};
+ d2.overlay.sets=[];
+ ok('Série apagada no aparelho voltaria da planilha sem registro do apagamento',()=>assert.equal(previewRemote(d2,r2).counts.Series,1));
+ d2.settings.deleted_set_ids=['z'];
+ ok('Série apagada no aparelho não volta da planilha',()=>assert.equal(previewRemote(d2,r2).counts.Series,0));}
 console.log('TOTAL_SHEETS_GUARD_TESTS='+total);

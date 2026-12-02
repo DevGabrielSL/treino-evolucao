@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowLeftRight, Ban, Minus, Plus, RotateCcw, Search, SkipForward, Trash2, Timer, Pause, Play, ArrowUp, ArrowDown } from 'lucide-react';
-import { addToPlan, doseForAdded, setPlannedSets, movePlanned, changePlan, confirmUnit, loadUnits, liveGuidance, FINISHER_GOALS, finisherProgress, plankElapsed, recordFinisher, plank, removeFinisherRow } from '../engine/workout';
+import { addToPlan, doseForAdded, setPlannedSets, movePlanned, changePlan, confirmUnit, loadUnits, liveGuidance, FINISHER_GOALS, finisherProgress, plankElapsed, recordFinisher, plank, removeFinisherRow, discardPlank } from '../engine/workout';
+import { PLANK_FORGOTTEN_MS } from '../engine/finish';
 import { ExerciseVisual } from './ExerciseVisual';
 import { Sheet } from './Sheet';
 import { ask } from './Dialog';
-import { clock, nf, exName } from './format';
+import { clock, nf, exName, variantLabel } from './format';
 import { finisherMarks, plankBestSingle, type Mark } from '../engine/finisherMarks';
 import { sfx } from '../fx/sfx';
 import { ExercisePicker, type PickOption } from './ExercisePicker';
@@ -43,7 +44,7 @@ export function ExerciseOptions({ model, session, current, onClose, onSelect, on
             {options.map((o: any) => (
               <li key={o.v.id}><button onClick={() => run(async () => { await changePlan(session, current, 'swap', o.v.id); onSelect(o.v.id); onClose(); })} className="w-full flex items-center gap-3 rounded-xl bg-white/5 p-2 text-left">
                 <div className="duotone-wrap size-11 rounded-lg shrink-0"><ExerciseVisual name={o.e.name} equipment={o.v.equipment_or_variation} size="sm" /></div>
-                <span className="flex-1 min-w-0"><b className="font-hud block truncate">{exName(o.e.name, o.v.equipment_or_variation)}</b><span className="text-[11px] text-haze truncate block">{o.v.equipment_or_variation} · {o.v.unit}</span></span>
+                <span className="flex-1 min-w-0"><b className="font-hud block truncate">{exName(o.e.name, o.v.equipment_or_variation)}</b><span className="text-[11px] text-haze truncate block">{variantLabel(o.e.name, o.v.equipment_or_variation)} · {o.v.unit}</span></span>
               </button></li>
             ))}
             {!options.length && <p className="text-sm text-haze text-center py-6">Nenhum exercício disponível. Cadastre um novo no app Modelos do Celular.</p>}
@@ -98,7 +99,8 @@ export function FinisherPanel({ model, session, onError }: { model: any; session
   const currentSecs = running ? Math.max(0, secs - savedSecs) : 0;
   const todayBest = Math.max(0, ...savedRows.map((s: any) => Math.round((s.duration_ms || 0) / 1000)));
   const single = plankBestSingle(model.entities, session.id);
-  const singleRecord = single ? Math.max(currentSecs, todayBest) > single.value : false;
+  const forgotten = running && currentSecs * 1000 > PLANK_FORGOTTEN_MS;
+  const singleRecord = !forgotten && single ? Math.max(currentSecs, todayBest) > single.value : false;
   const celebrated = useRef(false);
   useEffect(() => { if (singleRecord && !celebrated.current) { celebrated.current = true; sfx.pr(); } }, [singleRecord]);
   const recent = model.sets.filter((s: any) => s.session_id === session.id && FINISHER_GOALS.some((g: any) => g.key === s.finisher_key)).slice(-4).reverse();
@@ -130,8 +132,12 @@ export function FinisherPanel({ model, session, onError }: { model: any; session
               : running ? `Série atual ${clock(currentSecs * 1000)}${single ? ` · maior série ${clock(single.value * 1000)}` : ''}`
               : single ? `Maior série: ${clock(single.value * 1000)} (${single.date.slice(8, 10)}/${single.date.slice(5, 7)})${todayBest ? ` · hoje ${clock(todayBest * 1000)}` : ''}` : todayBest ? `Maior série hoje: ${clock(todayBest * 1000)}` : 'Maior série: registre a primeira.'}
           </p>
-          {paused && <p className="text-[11px] text-haze">Retome o treino para continuar.</p>}</div>
-        <button disabled={paused} onClick={() => run(() => plank(session, !running))} className={`h-12 px-4 rounded-xl chip text-sm flex items-center gap-1 disabled:opacity-40 ${running ? 'bg-gold text-night' : 'bg-aqua text-night'}`}>{running ? <><Pause size={16} />Salvar trecho</> : <><Play size={16} />{secs ? 'Continuar' : 'Iniciar'}</>}</button>
+          {paused && <p className="text-[11px] text-haze">Retome o treino para continuar.</p>}
+          {forgotten && <p className="text-[12px] text-gold mt-1" data-testid="plank-forgotten">Cronômetro ligado há {clock(currentSecs * 1000)}. Esqueceu? <button onClick={() => run(() => discardPlank(session))} className="underline text-pink">Descartar trecho</button></p>}</div>
+        <button disabled={paused} onClick={() => run(async () => {
+          if (running && forgotten && !(await ask(`A prancha ficou contando ${clock(currentSecs * 1000)}. Isso parece cronômetro esquecido.\nSalvar esse tempo mesmo assim?`, { ok: 'Salvar mesmo assim' }))) return;
+          await plank(session, !running);
+        })} className={`h-12 px-4 rounded-xl chip text-sm flex items-center gap-1 disabled:opacity-40 ${running ? 'bg-gold text-night' : 'bg-aqua text-night'}`}>{running ? <><Pause size={16} />Salvar trecho</> : <><Play size={16} />{secs ? 'Continuar' : 'Iniciar'}</>}</button>
       </div>
       {recent.length > 0 && <ul className="mt-3 space-y-1">{recent.map((r: any) => (
         <li key={r.id} className="flex items-center gap-2 text-sm rounded-lg bg-white/5 px-2 py-1.5">

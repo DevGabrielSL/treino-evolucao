@@ -18,6 +18,7 @@ import { authorized, fetchCoachPlanRows } from '../legacy/sheet_sync_browser.js'
 import { SHEET_ID } from '../legacy/sheets_config.js';
 import { undoLastDraftSet, lastDraftSet, correctLastDraftSet } from '../legacy/coach_commands.js';
 import { restTimer } from '../legacy/principal_rest.js';
+import { PLANK_FORGOTTEN_MS } from './finish';
 
 export { PRESET_DECKS, liveGuidance, nextPending, loadUnits, restTimer, lastDraftSet, FINISHER_GOALS, finisherProgress, plankElapsed, replacementFor };
 
@@ -58,7 +59,7 @@ export async function startPlan(plan: any, model: any): Promise<string> {
 }
 
 /** Cria no documento os exercícios/variações de catálogo que ainda não existem. */
-function ensureCatalog(d: any, items: any[]) {
+export function ensureCatalog(d: any, items: any[]) {
   const catalog = catalogEntities(items);
   // Itens com unidade já definida (peso corporal, tempo) dispensam a confirmação de unidade.
   for (const v of catalog.variants) if (items.some((i: any) => i.variant_id === v.id && i.unit_confirmed === true)) v.unit_confirmed = true;
@@ -217,17 +218,35 @@ export async function correctLast(session: any, v: { load: number; reps: number;
 }
 export async function undoLast(session: any) { await perform(d => undoLastDraftSet(d, session.id), 'Última série desfeita.'); }
 
-export async function finishMission(session: any) {
+/**
+ * Conclui o treino. `endAt` (ms) permite concluir no horário real de término quando o treino
+ * ficou esquecido aberto: duração, pausa e prancha são fechadas nesse horário, nunca no futuro.
+ */
+export async function finishMission(session: any, endAt?: number | null, message = 'Missão concluída e salva no celular.') {
   await perform(d => {
     const s = d.overlay.sessions.find((x: any) => x.id === session.id && x.status === 'in_progress');
     if (!s) throw new Error('Sessão indisponível.');
-    setPlankRunning(d, s.id, false, { id: makeId('set') }); setWorkoutPaused(d, s.id, false);
-    s.finished_at = new Date().toISOString();
+    const now = Date.now();
     const start = Date.parse(s.started_at || s.clock_started_at || '');
-    if (Number.isFinite(start)) s.duration_minutes = Math.round(workoutElapsed(s, Date.parse(s.finished_at)) / 60000);
+    const end = endAt == null || !Number.isFinite(endAt) ? now : Math.min(now, Number.isFinite(start) ? Math.max(start, endAt) : endAt);
+    // Prancha esquecida ligada (ou ligada depois do fim escolhido): o trecho não vira registro.
+    const plankStart = Date.parse(s.finisher_plank_started_at || '');
+    if (Number.isFinite(plankStart) && (end - plankStart > PLANK_FORGOTTEN_MS || end <= plankStart)) s.finisher_plank_started_at = null;
+    setPlankRunning(d, s.id, false, { id: makeId('set'), now: end }); setWorkoutPaused(d, s.id, false, { now: end });
+    s.finished_at = new Date(end).toISOString();
+    if (Number.isFinite(start)) s.duration_minutes = Math.round(workoutElapsed(s, end) / 60000);
     s.status = 'completed';
-  }, 'Missão concluída e salva no celular.');
+  }, message);
   restTimer.stop(session.id);
+}
+
+/** Descarta o trecho de prancha em andamento sem salvar (cronômetro esquecido ligado). */
+export async function discardPlank(session: any) {
+  await perform(d => {
+    const s = d.overlay.sessions.find((x: any) => x.id === session.id && x.status === 'in_progress');
+    if (!s) throw new Error('Treino encerrado.');
+    s.finisher_plank_started_at = null;
+  }, 'Trecho de prancha descartado.');
 }
 
 export async function cancelMission(session: any) {
