@@ -20,7 +20,8 @@ export async function editSet(id: string, unit: string, v: { load: string; reps:
 }
 export async function deleteSet(id: string) {
   if (!isLocalSet(id)) throw new Error('Uma série importada não pode ser modificada nesta versão.');
-  await perform(d => { d.overlay.sets = d.overlay.sets.filter((x: any) => x.id !== id); }, 'Série removida.');
+  // O ID fica guardado para a sincronização não trazer de volta uma série já enviada à planilha.
+  await perform(d => { d.overlay.sets = d.overlay.sets.filter((x: any) => x.id !== id); d.settings.deleted_set_ids = [...new Set([...(d.settings.deleted_set_ids || []), id])]; }, 'Série removida.');
 }
 export async function editSession(id: string, name: string, notes: string) { await perform(d => mutateLocalSession(d, id, { name, notes }), 'Treino atualizado.'); }
 export async function repeatSession(id: string) { const newId = makeId('session'); await perform(d => repeatSessionAsDraft(d, id, newId, dateLocal()), 'Novo treino iniciado com base no anterior.'); return newId; }

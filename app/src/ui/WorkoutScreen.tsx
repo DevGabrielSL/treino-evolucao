@@ -10,13 +10,15 @@ import { sfx, soundOn, setSound } from '../fx/sfx';
 import { RestOverlay, autoRest, setAutoRest } from './RestOverlay';
 import { ask } from './Dialog';
 import { ExerciseOptions, DropRows, FinisherPanel, AddExercise, type Drop } from './WorkoutExtras';
-import { clock, nf, exName, hhmm } from './format';
+import { clock, nf, exName, hhmm, variantLabel } from './format';
+import { VariantPicker } from './VariantPicker';
 import { Sheet } from './Sheet';
 import { progressionHint, progressionOn } from '../engine/progression';
 import { Stepper, RestBar, Summary, RirPicker, TimedEntry, RestAlarm } from './WorkoutParts';
 import { plateLine, finishEstimate, noteFor, setMachineNote } from '../engine/gym';
 import { voiceOn, setVoice, voiceSupported, speak, restEndPhrase } from '../fx/voice';
 import { TrendingDown, TrendingUp } from 'lucide-react';
+import { EndTimePicker, StaleBanner, defaultEndChoice, resolveEnd, type EndChoice } from './FinishParts';
 export { Sheet };
 
 type Props = { model: any; doc: any; session: any; onExit: () => void; onError: (e: any) => void; onFinished: (sessionId: string) => void };
@@ -36,13 +38,18 @@ export function WorkoutScreen({ model, doc, session, onExit, onError, onFinished
   const guide = liveGuidance(session, current, entities);
   const sessionSets = model.sets.filter((s: any) => s.session_id === session.id);
   const lastId = lastDraftSet(doc, session.id)?.id;
-  const mySets = sessionSets.filter((s: any) => (s.planned_variant_id || s.variant_id) === current).sort((a: any, b: any) => (a.set_number || 0) - (b.set_number || 0));
+  // Séries deste exercício, também as feitas numa variação anterior (trocou de barra V para corda, por exemplo).
+  const slot = new Set<string>([current, ...(session.prior_planned_variants?.[current] || [])]);
+  const mySets = sessionSets.filter((s: any) => slot.has(s.planned_variant_id || s.variant_id)).sort((a: any, b: any) => String(a.recorded_at || '').localeCompare(String(b.recorded_at || '')) || (a.set_number || 0) - (b.set_number || 0));
+  const exactSets = mySets.filter((s: any) => (s.planned_variant_id || s.variant_id) === current);
   const totalTarget = ids.reduce((n, id) => n + (liveGuidance(session, id, entities).target || 0), 0);
   const totalDone = ids.reduce((n, id) => { const g = liveGuidance(session, id, entities); return n + Math.min(g.resolved, g.target ?? g.resolved); }, 0);
   const elapsed = workoutElapsed(session);
   const eta = session.clock_paused_at ? null : finishEstimate(sessionSets.map((x: any) => x.recorded_at).filter(Boolean), totalTarget - totalDone);
   const [menu, setMenu] = useState(false);
-  const [confirmFinish, setConfirmFinish] = useState(false);
+  const [confirmFinish, setConfirmFinishRaw] = useState(false);
+  const [endChoice, setEndChoice] = useState<EndChoice>({ mode: 'now', custom: '' });
+  const setConfirmFinish = (open: boolean) => { if (open) setEndChoice(defaultEndChoice(session, model.sets)); setConfirmFinishRaw(open); };
   const [busy, setBusy] = useState(false);
   const [restOpen, setRestOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -86,7 +93,7 @@ export function WorkoutScreen({ model, doc, session, onExit, onError, onFinished
   const [rir, setRir] = useState<number | null>(null);
   const [editLast, setEditLast] = useState<any>(null);
   useEffect(() => { // ao trocar de alvo, pré-preenche com a última série deste treino ou a referência
-    const base = mySets.at(-1) || ref;
+    const base = exactSets.at(-1) || ref;
     setLoad(base?.load_value != null ? String(base.load_value) : variant?.unit === 'peso corporal' ? '0' : '');
     setReps(base?.repetitions != null ? String(base.repetitions) : String(guide.dose?.min ?? ''));
     setKind('effective'); setDrops([]); setRir(null); setEditLast(null);
@@ -158,6 +165,8 @@ export function WorkoutScreen({ model, doc, session, onExit, onError, onFinished
         </div>
       </header>
 
+      <StaleBanner session={session} sets={model.sets} onFinish={() => sessionSets.length ? setConfirmFinish(true) : setMenu(true)} />
+
       {/* Combo */}
       <AnimatePresence>
         {combo >= 2 && (
@@ -210,10 +219,12 @@ export function WorkoutScreen({ model, doc, session, onExit, onError, onFinished
             <button onClick={() => setOptionsOpen(true)} aria-label="Opções do exercício" className="absolute right-2 top-2 z-20 size-10 grid place-items-center rounded-full bg-black/60 backdrop-blur border border-white/15"><MoreVertical size={18} /></button>
             <ExerciseVisual name={exercise?.name} equipment={variant?.equipment_or_variation} />
             <div className="absolute inset-x-0 bottom-0 p-3 z-10">
-              <p className="chip text-[12px] text-aqua">{variant?.equipment_or_variation}</p>
+              <p className="chip text-[12px] text-aqua">{variantLabel(exercise?.name, variant?.equipment_or_variation)}</p>
               <h2 className="font-display uppercase text-[2rem] leading-[.95]">{exName(exercise?.name, variant?.equipment_or_variation)}</h2>
             </div>
           </div>
+
+          <VariantPicker model={model} session={session} current={current} started={mySets.length > 0} busy={busy} run={run} onSelect={setSelected} />
 
           {(() => {
             const note = noteFor(doc.settings, current);
@@ -284,7 +295,7 @@ export function WorkoutScreen({ model, doc, session, onExit, onError, onFinished
                 {kind === 'effective' && <DropRows drops={drops} setDrops={setDrops} unit={variant?.unit} />}
                 {kind === 'effective' && drops.length < 8 && <button onClick={() => setDrops([...drops, { load: '', reps: '' }])} className="mt-2 chip text-xs text-violet border border-violet/40 rounded-lg px-3 py-1.5">+ Drop set (redução de carga)</button>}
                 {(() => {
-                  const lastEff = mySets.filter((x: any) => x.set_type === 'effective' && x.load_value != null && x.repetitions).at(-1);
+                  const lastEff = exactSets.filter((x: any) => x.set_type === 'effective' && x.load_value != null && x.repetitions).at(-1);
                   return lastEff && !drops.length && kind === 'effective' && (
                     <button disabled={busy} onClick={() => submit({ load: lastEff.load_value, reps: lastEff.repetitions })} className="mt-3 w-full h-12 rounded-xl bg-white/10 border border-white/15 chip text-sm flex items-center justify-center gap-2 disabled:opacity-40">
                       <RotateCcw size={16} /> Repetir série · {nf(lastEff.load_value)} {variant?.unit} × {lastEff.repetitions}{rir !== null ? ` · RIR ${rir === 5 ? '5+' : rir}` : ''}
@@ -372,7 +383,8 @@ export function WorkoutScreen({ model, doc, session, onExit, onError, onFinished
         {confirmFinish && (
           <Sheet onClose={() => setConfirmFinish(false)} title="Concluir missão?">
             <Summary session={session} entities={entities} ids={ids} sets={sessionSets} />
-            <button disabled={busy} onClick={() => run(async () => { await finishMission(session); setConfirmFinish(false); restTimer.stop(session.id); onFinished(session.id); })} className="btn-sunset w-full h-14 rounded-xl text-2xl mt-4">Concluir</button>
+            <EndTimePicker session={session} sets={model.sets} value={endChoice} onChange={setEndChoice} />
+            <button disabled={busy} onClick={() => run(async () => { const end = endChoice.mode === 'now' ? null : resolveEnd(endChoice, session, model.sets); await finishMission(session, end); setConfirmFinish(false); restTimer.stop(session.id); onFinished(session.id); })} className="btn-sunset w-full h-14 rounded-xl text-2xl mt-4">Concluir</button>
             <button onClick={() => setConfirmFinish(false)} className="w-full chip text-haze py-3 mt-1">Voltar ao treino</button>
           </Sheet>
         )}

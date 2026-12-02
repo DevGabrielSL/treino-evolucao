@@ -1,7 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useStore, onReward, type XpReward } from './engine/store';
-import { activeSession } from './engine/workout';
+import { useStore, onReward, getState, type XpReward } from './engine/store';
+import { activeSession, finishMission } from './engine/workout';
+import { staleInfo } from './engine/finish';
+import { runFinisherCleanup } from './engine/cleanup';
+import { hhmm } from './ui/format';
 import { xp, weeklyRhythm } from './game/progress';
 import { TopHud } from './ui/Hud';
 import { BottomNav, type Tab } from './ui/BottomNav';
@@ -41,6 +44,26 @@ export default function App() {
   const lastReward = useRef<XpReward>(null);
 
   useEffect(() => onReward((r) => { lastReward.current = r; }), []);
+
+  // Treino esquecido aberto por horas: conclui sozinho no horário da última série (ao abrir ou voltar ao app).
+  const autoFinishing = useRef<string | null>(null);
+  useEffect(() => {
+    if (store.status !== 'ready') return;
+    const check = async () => {
+      const { model } = getState(); if (!model || document.visibilityState === 'hidden') return;
+      const s = activeSession(model), info = staleInfo(s, model.sets);
+      if (!s || !info?.auto || autoFinishing.current === s.id) return;
+      autoFinishing.current = s.id;
+      const day = String(s.date || '').split('-').reverse().slice(0, 2).join('/');
+      const msg = `Treino de ${day} estava aberto e foi concluído às ${hhmm(new Date(info.end).toISOString())}, horário da última série.`;
+      try { await finishMission(s, info.end, msg); setNote(msg); setTimeout(() => setNote(n => (n === msg ? null : n)), 8000); }
+      catch { autoFinishing.current = null; }
+    };
+    // Uma vez: apaga o histórico antigo de abdominal/prancha (fica só o último treino), depois confere o treino esquecido.
+    runFinisherCleanup().catch(() => 0).then(check);
+    document.addEventListener('visibilitychange', check);
+    return () => document.removeEventListener('visibilitychange', check);
+  }, [store.status]);
   const [minSplash, setMinSplash] = useState(true);
   useEffect(() => { const t = setTimeout(() => setMinSplash(false), 900); return () => clearTimeout(t); }, []);
 

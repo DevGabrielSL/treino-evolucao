@@ -47,6 +47,9 @@ export const EXTRA_EXERCISES = [
  ['triceps','Tríceps coice','Halter',10,15,'kg/halter'], ['triceps','Tríceps coice','Polia',10,15],
  ['triceps','Mergulho no banco','Peso corporal',8,15,'peso corporal'], ['triceps','Paralelas','Peso corporal',6,12,'peso corporal'],
  ['triceps','Supino fechado','Barra livre',8,12], ['triceps','Tríceps','Máquina',10,15],
+ // Mais variações do mesmo exercício (escolhidas no cartão do treino)
+ ['triceps','Tríceps francês','Polia · unilateral',10,15], ['triceps','Tríceps francês','Halter · unilateral',10,15,'kg/halter'],
+ ['triceps','Tríceps francês','Barra W',10,15], ['triceps','Tríceps francês','Máquina',10,15], ['triceps','Tríceps testa','Polia · corda',10,15],
  // Pernas
  ['pernas','Agachamento livre','Barra livre',6,10], ['pernas','Agachamento','Smith',8,12], ['pernas','Agachamento goblet','Halter',10,15,'kg/halter'],
  ['pernas','Agachamento búlgaro','Halteres',8,12,'kg/halter'], ['pernas','Afundo','Halteres',8,12,'kg/halter'], ['pernas','Afundo','Smith',8,12],
